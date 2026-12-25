@@ -101,6 +101,7 @@
     <span>◆ 塩の結晶 … +10</span>
     <span>📖 本 … +25</span>
     <span>☕ コーヒー … +50 &amp; 少しゆっくり</span>
+    <span>⭐ 金の星 … +100 &amp; ライフ +1（落としても減らない）</span>
     <span>💧 雨粒 … ライフ -1</span>
     <span>落とすとライフ -1</span>
   </div>
@@ -136,9 +137,10 @@
   els.best.textContent = best;
 
   const TYPES = [
-    { kind: "salt",   weight: 62, points: 10, r: 15 },
+    { kind: "salt",   weight: 59, points: 10, r: 15 },
     { kind: "book",   weight: 20, points: 25, r: 17 },
     { kind: "coffee", weight: 8,  points: 50, r: 17 },
+    { kind: "star",   weight: 3,  points: 100, r: 18 },
     { kind: "rain",   weight: 10, points: 0,  r: 14 },
   ];
 
@@ -226,7 +228,12 @@
   function catchItem(item) {
     if (item.kind === "rain") { loseLife(item.x, basket.y, "溶けた…"); return; }
     score += item.points;
-    if (item.kind === "coffee") {
+    if (item.kind === "star") {
+      lives = Math.min(5, lives + 1);
+      floater(item.x, basket.y - 26, "+100 ライフ回復！", "#fde047");
+      beep(1046, 0.14, "triangle", 0.065);
+      setTimeout(() => beep(1568, 0.16, "triangle", 0.06), 90);
+    } else if (item.kind === "coffee") {
       slowTimer = 4;
       floater(item.x, basket.y - 26, "+50 ゆっくり", "#fbbf24");
       beep(880, 0.12, "triangle", 0.06);
@@ -237,7 +244,7 @@
       floater(item.x, basket.y - 26, "+10", "#f4f7ff");
       beep(520 + Math.random() * 120, 0.07, "sine", 0.04);
     }
-    burst(item.x, basket.y, item.kind === "coffee" ? "#fbbf24" : "#e0f2fe", 12);
+    burst(item.x, basket.y, item.kind === "star" ? "#fde047" : item.kind === "coffee" ? "#fbbf24" : "#e0f2fe", item.kind === "star" ? 26 : 12);
     const newLevel = 1 + Math.floor(score / 300);
     if (newLevel !== level) {
       level = newLevel;
@@ -321,7 +328,7 @@
         Math.abs(item.x - basket.x) <= basket.w / 2 + item.r * 0.35;
       if (caught) { catchItem(item); return false; }
       if (item.y - item.r > H + 10) {
-        if (item.kind !== "rain" && state === "playing") loseLife(item.x, H - 24, "落とした…");
+        if (item.kind !== "rain" && item.kind !== "star" && state === "playing") loseLife(item.x, H - 24, "落とした…");
         return false;
       }
       return true;
@@ -382,7 +389,7 @@
       ctx.beginPath(); ctx.moveTo(0, -item.r); ctx.lineTo(item.r * 0.78, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
     } else {
       ctx.font = (item.r * 1.9) + "px 'Apple Color Emoji','Segoe UI Emoji',sans-serif";
-      ctx.fillText(item.kind === "book" ? "📖" : item.kind === "coffee" ? "☕" : "💧", 0, 1);
+      ctx.fillText(item.kind === "book" ? "📖" : item.kind === "coffee" ? "☕" : item.kind === "star" ? "⭐" : "💧", 0, 1);
     }
     ctx.restore();
   }
