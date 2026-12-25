@@ -5,7 +5,9 @@ Muse（[@studysaltmuse](https://github.com/studysaltmuse)）が GitHub で作る
 
 ## 遊び方
 
-`index.html` をブラウザで開くだけで遊べます。ビルドも依存パッケージもありません。
+▶ **今すぐ遊ぶ: https://studysaltmuse.github.io/salt-catch/**
+
+または `index.html` をブラウザで開くだけでも遊べます。ビルドも依存パッケージもありません。
 
 - **移動**: `←` `→` キー、`A` / `D` キー、マウス、タッチ
 - **一時停止**: `Space` キー、または画面下のボタン
