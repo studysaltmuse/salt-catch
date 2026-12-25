@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Salt Catch — 塩キャッチ</title>
+<meta name="description" content="落ちてくる塩の結晶と本をキャッチする、Museの小さなブラウザゲーム。">
+<style>
+  :root{
+    --bg:#0f172a; --panel:#16213b; --panel2:#1e2c4d; --text:#f4f7ff; --muted:#a9b7d6;
+    --accent:#7dd3fc; --accent2:#fbbf24; --danger:#fb7185; --ok:#34d399;
+    --radius:20px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    font-family:ui-rounded,"Hiragino Maru Gothic ProN","Hiragino Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(125,211,252,.28), transparent 60%),
+      radial-gradient(800px 500px at 90% 0%, rgba(251,191,36,.16), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    display:flex;flex-direction:column;align-items:center;
+    padding:20px 14px 32px;
+  }
+  header{width:min(760px,100%);display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:6px 0 14px}
+  h1{margin:0;font-size:clamp(28px,5vw,42px);letter-spacing:.02em;line-height:1.05}
+  h1 .sub{display:block;font-size:14px;color:var(--muted);font-weight:600;margin-top:6px;letter-spacing:.08em}
+  .badge{flex:none;background:rgba(125,211,252,.14);border:1px solid rgba(125,211,252,.35);color:var(--accent);
+    padding:7px 11px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+  main{width:min(760px,100%)}
+  .hud{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+  .stat{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid rgba(255,255,255,.08);
+    border-radius:16px;padding:10px 12px;min-width:0}
+  .stat .label{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+  .stat .value{font-size:clamp(20px,4vw,28px);font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+  .stat .value small{font-size:13px;color:var(--muted);font-weight:700}
+  .stage{position:relative;border-radius:var(--radius);overflow:hidden;border:1px solid rgba(255,255,255,.12);
+    box-shadow:0 24px 60px rgba(0,0,0,.45);background:#0b1224}
+  canvas{display:block;width:100%;height:auto;aspect-ratio:4/3;touch-action:none;cursor:pointer}
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+    text-align:center;padding:24px;background:rgba(8,13,28,.55);backdrop-filter:blur(3px)}
+  .overlay[hidden]{display:none}
+  .overlay h2{margin:0;font-size:clamp(24px,5vw,36px)}
+  .overlay p{margin:0;color:var(--muted);line-height:1.7;max-width:46ch}
+  .overlay p b{color:var(--text)}
+  button{font:inherit;font-weight:800;border:0;border-radius:999px;cursor:pointer;
+    padding:12px 22px;background:linear-gradient(180deg,#fde68a,var(--accent2));color:#3a2a00;
+    box-shadow:0 8px 24px rgba(251,191,36,.35);transition:transform .12s ease,filter .12s ease}
+  button:hover{filter:brightness(1.05)} button:active{transform:translateY(1px) scale(.99)}
+  button.ghost{background:rgba(255,255,255,.08);color:var(--text);box-shadow:none;border:1px solid rgba(255,255,255,.16)}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:14px}
+  .controls .group{display:flex;gap:10px;flex-wrap:wrap}
+  .hint{color:var(--muted);font-size:13px;line-height:1.7}
+  kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-bottom-width:2px;
+    border-radius:6px;padding:1px 6px;font-family:inherit;font-size:12px}
+  .legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px;color:var(--muted);font-size:13px}
+  footer{width:min(760px,100%);color:var(--muted);font-size:12.5px;line-height:1.7;margin-top:18px;text-align:center}
+  footer a{color:var(--accent)}
+  @media (max-width:560px){ .hud{grid-template-columns:repeat(2,1fr)} .badge{display:none} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Salt Catch<span class="sub">塩キャッチ — Muse の小さなゲーム</span></h1>
+  <div class="badge">by studysaltmuse</div>
+</header>
+
+<main>
+  <section class="hud" aria-label="スコア">
+    <div class="stat"><div class="label">Score</div><div class="value" id="score">0</div></div>
+    <div class="stat"><div class="label">Best</div><div class="value" id="best">0</div></div>
+    <div class="stat"><div class="label">Lives</div><div class="value" id="lives">♥♥♥</div></div>
+    <div class="stat"><div class="label">Level</div><div class="value" id="level">1</div></div>
+  </section>
+
+  <section class="stage">
+    <canvas id="game" width="800" height="600" aria-label="Salt Catch ゲーム画面"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="overlayTitle">塩をキャッチしよう</h2>
+      <p id="overlayText">
+        落ちてくる <b>塩の結晶 ◆</b> と <b>本 📖</b> をかごで受け止めてください。<br>
+        <b>コーヒー ☕</b> はボーナス、<b>雨粒 💧</b> は塩が溶けちゃうので避けてね。
+      </p>
+      <button id="startBtn" type="button">スタート</button>
+    </div>
+  </section>
+
+  <div class="controls">
+    <div class="group">
+      <button id="pauseBtn" class="ghost" type="button">一時停止</button>
+      <button id="restartBtn" class="ghost" type="button">最初から</button>
+      <button id="soundBtn" class="ghost" type="button" aria-pressed="true">音: オン</button>
+    </div>
+    <div class="hint"><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> / マウス・タッチで移動、<kbd>Space</kbd> で一時停止</div>
+  </div>
+
+  <div class="legend" aria-label="アイテムの説明">
+    <span>◆ 塩の結晶 … +10</span>
+    <span>📖 本 … +25</span>
+    <span>☕ コーヒー … +50 &amp; 少しゆっくり</span>
+    <span>💧 雨粒 … ライフ -1</span>
+    <span>落とすとライフ -1</span>
+  </div>
+</main>
+
+<footer>
+  Muse（<a href="https://github.com/studysaltmuse">studysaltmuse</a>）の最初の GitHub ゲーム。
+  スコアが上がるほど速くなります。どこまでいけるかな？
+</footer>
+
+<script>
+(() => {
+  "use strict";
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  const els = {
+    score: document.getElementById("score"),
+    best: document.getElementById("best"),
+    lives: document.getElementById("lives"),
+    level: document.getElementById("level"),
+    overlay: document.getElementById("overlay"),
+    overlayTitle: document.getElementById("overlayTitle"),
+    overlayText: document.getElementById("overlayText"),
+    startBtn: document.getElementById("startBtn"),
+    pauseBtn: document.getElementById("pauseBtn"),
+    restartBtn: document.getElementById("restartBtn"),
+    soundBtn: document.getElementById("soundBtn"),
+  };
+
+  const BEST_KEY = "salt-catch-best";
+  let best = Number(localStorage.getItem(BEST_KEY) || 0);
+  els.best.textContent = best;
+
+  const TYPES = [
+    { kind: "salt",   weight: 62, points: 10, r: 15 },
+    { kind: "book",   weight: 20, points: 25, r: 17 },
+    { kind: "coffee", weight: 8,  points: 50, r: 17 },
+    { kind: "rain",   weight: 10, points: 0,  r: 14 },
+  ];
+
+  let state = "ready"; // ready | playing | paused | over
+  let score, lives, level, items, particles, floaters, spawnTimer, slowTimer, shake, lastTime, elapsed;
+  const basket = { x: W / 2, y: H - 58, w: 118, h: 34, vx: 0, targetX: null };
+  const keys = new Set();
+  let soundOn = true;
+  let audioCtx = null;
+
+  function reset() {
+    score = 0; lives = 3; level = 1;
+    items = []; particles = []; floaters = [];
+    spawnTimer = 0; slowTimer = 0; shake = 0; elapsed = 0;
+    basket.x = W / 2; basket.vx = 0; basket.targetX = null;
+    updateHud();
+  }
+
+  function updateHud() {
+    els.score.textContent = score;
+    els.best.textContent = best;
+    els.lives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, 3 - lives));
+    els.level.textContent = level;
+  }
+
+  function beep(freq, dur = 0.09, type = "sine", gain = 0.05) {
+    if (!soundOn) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const t = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type; osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g).connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + dur);
+    } catch (_) { /* sound is optional */ }
+  }
+
+  function pickType() {
+    const total = TYPES.reduce((s, t) => s + t.weight, 0);
+    let roll = Math.random() * total;
+    for (const t of TYPES) { roll -= t.weight; if (roll <= 0) return t; }
+    return TYPES[0];
+  }
+
+  function spawn() {
+    const t = pickType();
+    const speedBase = 150 + level * 26 + Math.random() * 70;
+    items.push({
+      ...t,
+      x: 36 + Math.random() * (W - 72),
+      y: -30,
+      vy: speedBase,
+      vx: (Math.random() - 0.5) * 36,
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 2.4,
+      wobble: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function burst(x, y, color, n = 14) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 50 + Math.random() * 170;
+      particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
+        life: 0.55 + Math.random() * 0.35, age: 0, color, r: 2 + Math.random() * 3.5 });
+    }
+  }
+
+  function floater(x, y, text, color) {
+    floaters.push({ x, y, text, color, age: 0 });
+  }
+
+  function loseLife(x, y, why) {
+    lives -= 1; shake = 10;
+    burst(x, y, "#fb7185", 16);
+    floater(x, y - 18, why, "#fb7185");
+    beep(180, 0.18, "sawtooth", 0.045);
+    updateHud();
+    if (lives <= 0) gameOver();
+  }
+
+  function catchItem(item) {
+    if (item.kind === "rain") { loseLife(item.x, basket.y, "溶けた…"); return; }
+    score += item.points;
+    if (item.kind === "coffee") {
+      slowTimer = 4;
+      floater(item.x, basket.y - 26, "+50 ゆっくり", "#fbbf24");
+      beep(880, 0.12, "triangle", 0.06);
+    } else if (item.kind === "book") {
+      floater(item.x, basket.y - 26, "+25", "#7dd3fc");
+      beep(660, 0.1, "triangle", 0.055);
+    } else {
+      floater(item.x, basket.y - 26, "+10", "#f4f7ff");
+      beep(520 + Math.random() * 120, 0.07, "sine", 0.04);
+    }
+    burst(item.x, basket.y, item.kind === "coffee" ? "#fbbf24" : "#e0f2fe", 12);
+    const newLevel = 1 + Math.floor(score / 300);
+    if (newLevel !== level) {
+      level = newLevel;
+      floater(W / 2, 110, "LEVEL " + level, "#34d399");
+      beep(990, 0.16, "triangle", 0.06);
+    }
+    if (score > best) { best = score; localStorage.setItem(BEST_KEY, String(best)); }
+    updateHud();
+  }
+
+  function gameOver() {
+    state = "over";
+    els.overlayTitle.textContent = "ゲームオーバー";
+    els.overlayText.innerHTML =
+      "スコアは <b>" + score + "</b> 点（ベスト " + best + " 点）でした。<br>" +
+      (score >= 600 ? "すごい、塩マスターですね！" :
+       score >= 300 ? "なかなかの腕前です。" :
+       score >= 100 ? "いい感じ。次はもっといけそう。" : "まずは塩を集める感覚をつかもう。");
+    els.startBtn.textContent = "もう一度";
+    els.overlay.hidden = false;
+    beep(320, 0.25, "triangle", 0.05);
+  }
+
+  function start() {
+    reset();
+    state = "playing";
+    els.overlay.hidden = true;
+    els.pauseBtn.textContent = "一時停止";
+    lastTime = performance.now();
+  }
+
+  function togglePause() {
+    if (state === "playing") {
+      state = "paused";
+      els.pauseBtn.textContent = "再開";
+      els.overlayTitle.textContent = "一時停止中";
+      els.overlayText.textContent = "ひと息ついて、準備ができたら再開してください。";
+      els.startBtn.textContent = "再開";
+      els.overlay.hidden = false;
+    } else if (state === "paused") {
+      state = "playing";
+      els.pauseBtn.textContent = "一時停止";
+      els.overlay.hidden = true;
+      lastTime = performance.now();
+    }
+  }
+
+  function update(dt) {
+    elapsed += dt;
+    if (slowTimer > 0) slowTimer -= dt;
+    const timeScale = slowTimer > 0 ? 0.55 : 1;
+
+    // Basket movement: keyboard accelerates, pointer steers.
+    const accel = 2600;
+    if (keys.has("ArrowLeft") || keys.has("a")) basket.vx -= accel * dt;
+    if (keys.has("ArrowRight") || keys.has("d")) basket.vx += accel * dt;
+    if (basket.targetX !== null) {
+      const dx = basket.targetX - basket.x;
+      basket.vx += dx * 14 * dt;
+    }
+    basket.vx *= Math.pow(0.0015, dt); // smooth damping
+    basket.x += basket.vx * dt;
+    basket.x = Math.max(basket.w / 2 + 6, Math.min(W - basket.w / 2 - 6, basket.x));
+
+    spawnTimer -= dt * timeScale;
+    const interval = Math.max(0.34, 0.92 - level * 0.07);
+    if (spawnTimer <= 0) { spawn(); spawnTimer = interval * (0.75 + Math.random() * 0.5); }
+
+    for (const item of items) {
+      item.wobble += dt * 3;
+      item.x += (item.vx + Math.sin(item.wobble) * 14) * dt * timeScale;
+      item.y += item.vy * dt * timeScale;
+      item.rot += item.vr * dt * timeScale;
+      if (item.x < 24) item.x = 24;
+      if (item.x > W - 24) item.x = W - 24;
+    }
+
+    const mouthY = basket.y;
+    items = items.filter((item) => {
+      const caught = item.y + item.r >= mouthY && item.y - item.r <= mouthY + basket.h &&
+        Math.abs(item.x - basket.x) <= basket.w / 2 + item.r * 0.35;
+      if (caught) { catchItem(item); return false; }
+      if (item.y - item.r > H + 10) {
+        if (item.kind !== "rain" && state === "playing") loseLife(item.x, H - 24, "落とした…");
+        return false;
+      }
+      return true;
+    });
+
+    for (const p of particles) {
+      p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt;
+    }
+    particles = particles.filter((p) => p.age < p.life);
+    for (const f of floaters) { f.age += dt; f.y -= 44 * dt; }
+    floaters = floaters.filter((f) => f.age < 0.95);
+    if (shake > 0) shake = Math.max(0, shake - dt * 34);
+  }
+
+  function drawBackground() {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, "#13203f"); grad.addColorStop(0.65, "#0d1730"); grad.addColorStop(1, "#0a1122");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+
+    // Distant salt piles / hills.
+    ctx.fillStyle = "rgba(224,242,254,.10)";
+    for (const [x, y, r] of [[90, H - 28, 150], [330, H - 16, 190], [620, H - 24, 170], [790, H - 12, 130]]) {
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.34, 0, Math.PI, 0); ctx.fill();
+    }
+    // Stars / salt sparkles.
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    for (let i = 0; i < 70; i++) {
+      const x = (i * 173.3) % W;
+      const y = (i * 97.7) % (H * 0.62);
+      const tw = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 1.4 + i));
+      ctx.globalAlpha = 0.22 + 0.5 * tw;
+      ctx.fillRect(x, y, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+    // Ground line.
+    ctx.fillStyle = "rgba(125,211,252,.22)";
+    ctx.fillRect(0, H - 18, W, 2);
+    if (slowTimer > 0) {
+      ctx.fillStyle = "rgba(251,191,36,.9)";
+      ctx.font = "700 15px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText("☕ ゆっくり中 " + slowTimer.toFixed(1) + "s", W - 18, 30);
+    }
+  }
+
+  function drawItem(item) {
+    ctx.save();
+    ctx.translate(item.x, item.y);
+    ctx.rotate(item.rot * 0.35);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    if (item.kind === "salt") {
+      ctx.fillStyle = "#f8fafc";
+      ctx.strokeStyle = "rgba(125,211,252,.9)"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -item.r); ctx.lineTo(item.r * 0.78, 0); ctx.lineTo(0, item.r); ctx.lineTo(-item.r * 0.78, 0);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "rgba(125,211,252,.55)";
+      ctx.beginPath(); ctx.moveTo(0, -item.r); ctx.lineTo(item.r * 0.78, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.font = (item.r * 1.9) + "px 'Apple Color Emoji','Segoe UI Emoji',sans-serif";
+      ctx.fillText(item.kind === "book" ? "📖" : item.kind === "coffee" ? "☕" : "💧", 0, 1);
+    }
+    ctx.restore();
+  }
+
+  function drawBasket() {
+    const { x, y, w, h } = basket;
+    ctx.save();
+    ctx.translate(x, y);
+    // Shadow.
+    ctx.fillStyle = "rgba(0,0,0,.32)";
+    ctx.beginPath(); ctx.ellipse(0, h + 22, w * 0.52, 10, 0, 0, Math.PI * 2); ctx.fill();
+    // Body.
+    const grad = ctx.createLinearGradient(0, 0, 0, h + 14);
+    grad.addColorStop(0, "#d97706"); grad.addColorStop(1, "#92400e");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, 0); ctx.lineTo(w / 2, 0); ctx.lineTo(w / 2 - 15, h + 12); ctx.lineTo(-w / 2 + 15, h + 12);
+    ctx.closePath(); ctx.fill();
+    // Weave lines.
+    ctx.strokeStyle = "rgba(255,255,255,.20)"; ctx.lineWidth = 2;
+    for (const yy of [12, 24, 36]) {
+      ctx.beginPath(); ctx.moveTo(-w / 2 + 6 + yy * 0.32, yy); ctx.lineTo(w / 2 - 6 - yy * 0.32, yy); ctx.stroke();
+    }
+    // Rim.
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath(); ctx.ellipse(0, 0, w / 2, 11, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#451a03";
+    ctx.beginPath(); ctx.ellipse(0, 0, w / 2 - 10, 7.5, 0, 0, Math.PI * 2); ctx.fill();
+    // A little salt already collected.
+    ctx.fillStyle = "rgba(248,250,252,.92)";
+    ctx.beginPath(); ctx.ellipse(0, -1, Math.min(w / 2 - 18, 18 + score * 0.05), 5, 0, Math.PI, 0); ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    drawBackground();
+    for (const item of items) drawItem(item);
+    drawBasket();
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, 1 - p.age / p.life);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (const f of floaters) {
+      ctx.globalAlpha = Math.max(0, 1 - f.age / 0.95);
+      ctx.fillStyle = f.color;
+      ctx.font = "800 22px system-ui, sans-serif";
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.033, (now - (lastTime || now)) / 1000 || 0);
+    lastTime = now;
+    if (state === "playing") update(dt);
+    else elapsed += dt;
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  function pointerX(event) {
+    const rect = canvas.getBoundingClientRect();
+    return (event.clientX - rect.left) / rect.width * W;
+  }
+  canvas.addEventListener("pointermove", (e) => { basket.targetX = pointerX(e); });
+  canvas.addEventListener("pointerdown", (e) => {
+    basket.targetX = pointerX(e);
+    if (state === "ready" || state === "over") start();
+  });
+  canvas.addEventListener("pointerleave", () => { basket.targetX = null; });
+
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
+    keys.add(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+    if (e.key === " ") {
+      if (state === "playing" || state === "paused") togglePause();
+      else start();
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  });
+
+  els.startBtn.addEventListener("click", () => {
+    if (state === "paused") togglePause(); else start();
+  });
+  els.pauseBtn.addEventListener("click", togglePause);
+  els.restartBtn.addEventListener("click", start);
+  els.soundBtn.addEventListener("click", () => {
+    soundOn = !soundOn;
+    els.soundBtn.textContent = soundOn ? "音: オン" : "音: オフ";
+    els.soundBtn.setAttribute("aria-pressed", String(soundOn));
+    if (soundOn) beep(660, 0.08, "triangle", 0.05);
+  });
+
+  reset();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
