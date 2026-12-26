@@ -127,6 +127,7 @@
     <span>☕ コーヒー … +50 &amp; 少しゆっくり</span>
     <span>⭐ 金の星 … +100 &amp; ライフ +1（落としても減らない）</span>
     <span>🛡️ シールド … ミスを1回守る</span>
+    <span>🧲 磁石 … 7秒間、雨粒以外のアイテムがかごに引き寄せられる（落としても減らない）</span>
     <span>💧 雨粒 … ライフ -1</span>
     <span>落とすとライフ -1（序盤は雨粒なし・ゆっくり）</span>
     <span>🔥 5連続ごとに +20、10連続でフィーバー（8秒間 得点2倍）</span>
@@ -182,11 +183,12 @@
   loadBest();
 
   const TYPES = [
-    { kind: "salt",   weight: 56, points: 10, r: 15 },
+    { kind: "salt",   weight: 52, points: 10, r: 15 },
     { kind: "book",   weight: 19, points: 25, r: 17 },
     { kind: "coffee", weight: 8,  points: 50, r: 17 },
     { kind: "star",   weight: 3,  points: 100, r: 18 },
     { kind: "shield", weight: 4,  points: 20, r: 17 },
+    { kind: "magnet", weight: 4,  points: 20, r: 17 },
     { kind: "rain",   weight: 10, points: 0,  r: 14 },
   ];
   const MISSIONS = [
@@ -200,7 +202,7 @@
 
   let state = "ready"; // ready | playing | paused | over
   let score, lives, level, combo, bestCombo, items, particles, floaters, spawnTimer, slowTimer, shake, lastTime, elapsed;
-  let shield = false, feverTimer = 0, missionIdx = 0, missionCount = 0;
+  let shield = false, feverTimer = 0, magnetTimer = 0, missionIdx = 0, missionCount = 0;
   const basket = { x: W / 2, y: H - 58, w: 118, h: 34, vx: 0, targetX: null };
   const keys = new Set();
   let soundOn = localStorage.getItem("salt-catch-sound") !== "off";
@@ -215,7 +217,7 @@
     score = 0; lives = diff().lives; level = 1; combo = 0; bestCombo = 0;
     items = []; particles = []; floaters = [];
     spawnTimer = 0.4; slowTimer = 0; shake = 0; elapsed = 0;
-    shield = false; feverTimer = 0; missionIdx = 0; missionCount = 0;
+    shield = false; feverTimer = 0; magnetTimer = 0; missionIdx = 0; missionCount = 0;
     basket.w = diff().basketW;
     basket.x = W / 2; basket.vx = 0; basket.targetX = null;
     loadBest(); updateHud(); updateMission();
@@ -224,7 +226,7 @@
   function updateHud() {
     els.score.textContent = score;
     els.best.textContent = best;
-    els.lives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, Math.max(diff().lives, lives) - lives)) + (shield ? " 🛡️" : "");
+    els.lives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, Math.max(diff().lives, lives) - lives)) + (shield ? " 🛡️" : "") + (magnetTimer > 0 ? " 🧲" : "");
     els.combo.textContent = combo > 1 ? combo + " 🔥" : combo;
     els.level.textContent = level;
   }
@@ -335,6 +337,11 @@
       shield = true;
       floater(item.x, basket.y - 26, "🛡️ シールド装備！", "#7dd3fc");
       beep(988, 0.13, "triangle", 0.06);
+    } else if (item.kind === "magnet") {
+      magnetTimer = 7;
+      floater(item.x, basket.y - 26, "🧲 磁石！ 7秒間引き寄せる", "#f0abfc");
+      beep(740, 0.13, "triangle", 0.06);
+      setTimeout(() => beep(1108, 0.14, "triangle", 0.055), 80);
     } else if (item.kind === "coffee") {
       slowTimer = 4;
       floater(item.x, basket.y - 26, "+" + item.points * (fever ? 2 : 1) + " ゆっくり", "#fbbf24");
@@ -400,6 +407,7 @@
     elapsed += dt;
     if (slowTimer > 0) slowTimer -= dt;
     if (feverTimer > 0) feverTimer -= dt;
+    if (magnetTimer > 0) { magnetTimer -= dt; if (magnetTimer <= 0) updateHud(); }
     const timeScale = slowTimer > 0 ? 0.55 : 1;
 
     // Basket movement: keyboard accelerates, pointer steers.
@@ -421,6 +429,11 @@
     for (const item of items) {
       item.wobble += dt * 3;
       item.x += (item.vx + Math.sin(item.wobble) * 14) * dt * timeScale;
+      if (magnetTimer > 0 && item.kind !== "rain" && item.kind !== "magnet") {
+        const dx = basket.x - item.x;
+        const pull = Math.min(1, Math.max(0, (item.y - 120) / (basket.y - 120))); // 下に来るほど強く
+        if (Math.abs(dx) < 300) item.x += dx * (0.4 + 1.8 * pull) * dt;
+      }
       item.y += item.vy * dt * timeScale;
       item.rot += item.vr * dt * timeScale;
       if (item.x < 24) item.x = 24;
@@ -433,7 +446,7 @@
         Math.abs(item.x - basket.x) <= basket.w / 2 + item.r * 0.35;
       if (caught) { catchItem(item); return false; }
       if (item.y - item.r > H + 10) {
-        if (item.kind !== "rain" && item.kind !== "star" && item.kind !== "shield" && state === "playing") loseLife(item.x, H - 24, "落とした…");
+        if (item.kind !== "rain" && item.kind !== "star" && item.kind !== "shield" && item.kind !== "magnet" && state === "playing") loseLife(item.x, H - 24, "落とした…");
         return false;
       }
       return true;
@@ -485,6 +498,13 @@
       ctx.textAlign = "left";
       ctx.fillText("🔥 フィーバー ×2  " + feverTimer.toFixed(1) + "s", 18, 30);
     }
+    if (magnetTimer > 0) {
+      ctx.strokeStyle = "rgba(240,171,252,.75)"; ctx.lineWidth = 2; ctx.setLineDash([8, 8]);
+      ctx.beginPath(); ctx.ellipse(basket.x, basket.y + 10, basket.w / 2 + 72, 62, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#f0abfc"; ctx.font = "700 15px system-ui, sans-serif"; ctx.textAlign = "right";
+      ctx.fillText("🧲 磁石 " + magnetTimer.toFixed(1) + "s", W - 18, slowTimer > 0 ? 54 : 30);
+    }
     if (shield) {
       ctx.strokeStyle = "rgba(125,211,252,.85)"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.ellipse(basket.x, basket.y + 16, basket.w / 2 + 14, 34, 0, 0, Math.PI * 2); ctx.stroke();
@@ -506,7 +526,7 @@
       ctx.beginPath(); ctx.moveTo(0, -item.r); ctx.lineTo(item.r * 0.78, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
     } else {
       ctx.font = (item.r * 1.9) + "px 'Apple Color Emoji','Segoe UI Emoji',sans-serif";
-      ctx.fillText(item.kind === "book" ? "📖" : item.kind === "coffee" ? "☕" : item.kind === "star" ? "⭐" : item.kind === "shield" ? "🛡️" : "💧", 0, 1);
+      ctx.fillText(item.kind === "book" ? "📖" : item.kind === "coffee" ? "☕" : item.kind === "star" ? "⭐" : item.kind === "shield" ? "🛡️" : item.kind === "magnet" ? "🧲" : "💧", 0, 1);
     }
     ctx.restore();
   }
