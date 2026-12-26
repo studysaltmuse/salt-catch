@@ -51,6 +51,17 @@
     box-shadow:0 8px 24px rgba(251,191,36,.35);transition:transform .12s ease,filter .12s ease}
   button:hover{filter:brightness(1.05)} button:active{transform:translateY(1px) scale(.99)}
   button.ghost{background:rgba(255,255,255,.08);color:var(--text);box-shadow:none;border:1px solid rgba(255,255,255,.16)}
+  button{min-height:44px;touch-action:manipulation}
+  button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  .mission{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;
+    margin-bottom:12px;padding:10px 14px;border:1px solid rgba(251,191,36,.35);border-radius:12px;
+    background:rgba(251,191,36,.08);font-size:14px}
+  .mission b{color:var(--accent2)}
+  .mission .prog{font-variant-numeric:tabular-nums;color:var(--muted);font-weight:700}
+  .diffs{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  .diffs button{background:rgba(255,255,255,.08);color:var(--text);box-shadow:none;border:1px solid rgba(255,255,255,.2);padding:10px 18px}
+  .diffs button[aria-pressed="true"]{background:var(--accent);color:#082f49;border-color:var(--accent)}
+  .diff-note{font-size:13px;color:var(--muted);margin:0}
   .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:14px}
   .controls .group{display:flex;gap:10px;flex-wrap:wrap}
   .hint{color:var(--muted);font-size:13px;line-height:1.7}
@@ -77,6 +88,11 @@
     <div class="stat"><div class="label">Combo</div><div class="value" id="combo">0</div></div>
   </section>
 
+  <div class="mission" aria-live="polite">
+    <span>ミッション: <b id="missionLabel">塩の結晶を12個キャッチ</b></span>
+    <span class="prog" id="missionProg">0 / 12</span>
+  </div>
+
   <section class="stage">
     <canvas id="game" width="800" height="600" aria-label="Salt Catch ゲーム画面"></canvas>
     <div class="overlay" id="overlay">
@@ -85,7 +101,14 @@
         落ちてくる <b>塩の結晶 ◆</b> と <b>本 📖</b> をかごで受け止めてください。<br>
         <b>コーヒー ☕</b> はボーナス、<b>雨粒 💧</b> は塩が溶けちゃうので避けてね。
       </p>
+      <div class="diffs" role="group" aria-label="難易度">
+        <button type="button" data-diff="easy" aria-pressed="false">やさしい</button>
+        <button type="button" data-diff="normal" aria-pressed="true">ふつう</button>
+        <button type="button" data-diff="hard" aria-pressed="false">むずかしい</button>
+      </div>
+      <p class="diff-note" id="diffNote"></p>
       <button id="startBtn" type="button">スタート</button>
+      <button id="shareBtn" class="ghost" type="button" hidden>結果をコピー</button>
     </div>
   </section>
 
@@ -103,9 +126,11 @@
     <span>📖 本 … +25</span>
     <span>☕ コーヒー … +50 &amp; 少しゆっくり</span>
     <span>⭐ 金の星 … +100 &amp; ライフ +1（落としても減らない）</span>
+    <span>🛡️ シールド … ミスを1回守る</span>
     <span>💧 雨粒 … ライフ -1</span>
-    <span>落とすとライフ -1</span>
-    <span>🔥 5連続キャッチごとにコンボボーナス +20</span>
+    <span>落とすとライフ -1（序盤は雨粒なし・ゆっくり）</span>
+    <span>🔥 5連続ごとに +20、10連続でフィーバー（8秒間 得点2倍）</span>
+    <span>🎯 ミッション達成で +50</span>
   </div>
 </main>
 
@@ -133,39 +158,73 @@
     pauseBtn: document.getElementById("pauseBtn"),
     restartBtn: document.getElementById("restartBtn"),
     soundBtn: document.getElementById("soundBtn"),
+    shareBtn: document.getElementById("shareBtn"),
+    diffNote: document.getElementById("diffNote"),
+    missionLabel: document.getElementById("missionLabel"),
+    missionProg: document.getElementById("missionProg"),
   };
 
-  const BEST_KEY = "salt-catch-best";
-  let best = Number(localStorage.getItem(BEST_KEY) || 0);
-  els.best.textContent = best;
+  const DIFFS = {
+    easy:   { label: "やさしい", lives: 5, speed: 0.72, interval: 1.08, basketW: 142, note: "ライフ5・ゆっくり・かご広め。まずは感覚をつかもう。" },
+    normal: { label: "ふつう",   lives: 4, speed: 0.92, interval: 0.92, basketW: 122, note: "ライフ4。序盤はゆっくり、だんだん速くなる。" },
+    hard:   { label: "むずかしい", lives: 3, speed: 1.16, interval: 0.78, basketW: 106, note: "ライフ3・速い・かご狭め。塩マスター向け。" },
+  };
+  let diffKey = localStorage.getItem("salt-catch-diff");
+  if (!DIFFS[diffKey]) diffKey = "normal";
+  const diff = () => DIFFS[diffKey];
+  const bestKey = () => "salt-catch-best-" + diffKey;
+  let best = 0;
+  function loadBest() {
+    best = Number(localStorage.getItem(bestKey()) || 0);
+    if (diffKey === "normal") best = Math.max(best, Number(localStorage.getItem("salt-catch-best") || 0));
+    els.best.textContent = best;
+  }
+  loadBest();
 
   const TYPES = [
-    { kind: "salt",   weight: 59, points: 10, r: 15 },
-    { kind: "book",   weight: 20, points: 25, r: 17 },
+    { kind: "salt",   weight: 56, points: 10, r: 15 },
+    { kind: "book",   weight: 19, points: 25, r: 17 },
     { kind: "coffee", weight: 8,  points: 50, r: 17 },
     { kind: "star",   weight: 3,  points: 100, r: 18 },
+    { kind: "shield", weight: 4,  points: 20, r: 17 },
     { kind: "rain",   weight: 10, points: 0,  r: 14 },
+  ];
+  const MISSIONS = [
+    { kind: "salt", n: 12, label: "塩の結晶を12個キャッチ" },
+    { kind: "book", n: 3, label: "本を3冊キャッチ" },
+    { kind: "combo", n: 10, label: "10連続キャッチ" },
+    { kind: "coffee", n: 2, label: "コーヒーを2杯キャッチ" },
+    { kind: "salt", n: 20, label: "塩の結晶を20個キャッチ" },
+    { kind: "any", n: 25, label: "なんでも25個キャッチ" },
   ];
 
   let state = "ready"; // ready | playing | paused | over
   let score, lives, level, combo, bestCombo, items, particles, floaters, spawnTimer, slowTimer, shake, lastTime, elapsed;
+  let shield = false, feverTimer = 0, missionIdx = 0, missionCount = 0;
   const basket = { x: W / 2, y: H - 58, w: 118, h: 34, vx: 0, targetX: null };
   const keys = new Set();
   let soundOn = localStorage.getItem("salt-catch-sound") !== "off";
   let audioCtx = null;
 
+  function updateMission() {
+    const m = MISSIONS[missionIdx % MISSIONS.length];
+    els.missionLabel.textContent = m.label;
+    els.missionProg.textContent = Math.min(missionCount, m.n) + " / " + m.n;
+  }
   function reset() {
-    score = 0; lives = 3; level = 1; combo = 0; bestCombo = 0;
+    score = 0; lives = diff().lives; level = 1; combo = 0; bestCombo = 0;
     items = []; particles = []; floaters = [];
-    spawnTimer = 0; slowTimer = 0; shake = 0; elapsed = 0;
+    spawnTimer = 0.4; slowTimer = 0; shake = 0; elapsed = 0;
+    shield = false; feverTimer = 0; missionIdx = 0; missionCount = 0;
+    basket.w = diff().basketW;
     basket.x = W / 2; basket.vx = 0; basket.targetX = null;
-    updateHud();
+    loadBest(); updateHud(); updateMission();
   }
 
   function updateHud() {
     els.score.textContent = score;
     els.best.textContent = best;
-    els.lives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, Math.max(3, lives) - lives));
+    els.lives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, Math.max(diff().lives, lives) - lives)) + (shield ? " 🛡️" : "");
     els.combo.textContent = combo > 1 ? combo + " 🔥" : combo;
     els.level.textContent = level;
   }
@@ -193,8 +252,10 @@
   }
 
   function spawn() {
-    const t = pickType();
-    const speedBase = 150 + level * 26 + Math.random() * 70;
+    let t = pickType();
+    if (t.kind === "rain" && elapsed < 12) t = TYPES[0]; // 序盤は雨粒なし
+    const warm = elapsed < 10 ? 0.62 + 0.38 * (elapsed / 10) : 1; // 序盤はゆっくり
+    const speedBase = (122 + level * 18 + Math.random() * 60) * diff().speed * warm;
     items.push({
       ...t,
       x: 36 + Math.random() * (W - 72),
@@ -222,7 +283,15 @@
 
   function loseLife(x, y, why) {
     if (state !== "playing") return;
-    lives -= 1; shake = 10; combo = 0;
+    if (shield) {
+      shield = false;
+      floater(x, y - 18, "🛡️ シールドが守った！", "#7dd3fc");
+      burst(x, y, "#7dd3fc", 16);
+      beep(740, 0.14, "triangle", 0.06);
+      updateHud();
+      return;
+    }
+    lives -= 1; shake = 10; combo = 0; feverTimer = 0;
     burst(x, y, "#fb7185", 16);
     floater(x, y - 18, why, "#fb7185");
     beep(180, 0.18, "sawtooth", 0.045);
@@ -234,36 +303,57 @@
     if (state !== "playing") return;
     if (item.kind === "rain") { loseLife(item.x, basket.y, "溶けた…"); return; }
     combo += 1; bestCombo = Math.max(bestCombo, combo);
-    score += item.points;
+    const fever = feverTimer > 0;
+    score += item.points * (fever ? 2 : 1);
     if (combo % 5 === 0) {
-      score += 20;
-      floater(item.x, basket.y - 58, combo + "コンボ！ +20", "#fb923c");
+      score += 20 * (fever ? 2 : 1);
+      floater(item.x, basket.y - 58, combo + "コンボ！ +" + (fever ? 40 : 20), "#fb923c");
       beep(1175, 0.13, "triangle", 0.06);
     }
+    if (combo >= 10 && feverTimer <= 0) {
+      feverTimer = 8;
+      floater(W / 2, 150, "🔥 フィーバー！ 8秒間 得点2倍", "#fbbf24");
+      beep(1319, 0.18, "triangle", 0.07);
+    }
+    // Mission progress
+    const m = MISSIONS[missionIdx % MISSIONS.length];
+    if (m.kind === "combo") missionCount = Math.max(missionCount, combo);
+    else if (m.kind === "any" || m.kind === item.kind) missionCount += 1;
+    if (missionCount >= m.n) {
+      score += 50;
+      floater(W / 2, 190, "🎯 ミッション達成！ +50", "#34d399");
+      beep(1568, 0.16, "triangle", 0.065);
+      missionIdx += 1; missionCount = 0;
+    }
+    updateMission();
     if (item.kind === "star") {
       lives = Math.min(5, lives + 1);
-      floater(item.x, basket.y - 26, "+100 ライフ回復！", "#fde047");
+      floater(item.x, basket.y - 26, "+" + item.points * (fever ? 2 : 1) + " ライフ回復！", "#fde047");
       beep(1046, 0.14, "triangle", 0.065);
       setTimeout(() => beep(1568, 0.16, "triangle", 0.06), 90);
+    } else if (item.kind === "shield") {
+      shield = true;
+      floater(item.x, basket.y - 26, "🛡️ シールド装備！", "#7dd3fc");
+      beep(988, 0.13, "triangle", 0.06);
     } else if (item.kind === "coffee") {
       slowTimer = 4;
-      floater(item.x, basket.y - 26, "+50 ゆっくり", "#fbbf24");
+      floater(item.x, basket.y - 26, "+" + item.points * (fever ? 2 : 1) + " ゆっくり", "#fbbf24");
       beep(880, 0.12, "triangle", 0.06);
     } else if (item.kind === "book") {
-      floater(item.x, basket.y - 26, "+25", "#7dd3fc");
+      floater(item.x, basket.y - 26, "+" + item.points * (fever ? 2 : 1), "#7dd3fc");
       beep(660, 0.1, "triangle", 0.055);
     } else {
-      floater(item.x, basket.y - 26, "+10", "#f4f7ff");
+      floater(item.x, basket.y - 26, "+" + item.points * (fever ? 2 : 1), "#f4f7ff");
       beep(520 + Math.random() * 120, 0.07, "sine", 0.04);
     }
     burst(item.x, basket.y, item.kind === "star" ? "#fde047" : item.kind === "coffee" ? "#fbbf24" : "#e0f2fe", item.kind === "star" ? 26 : 12);
-    const newLevel = 1 + Math.floor(score / 300);
+    const newLevel = 1 + Math.floor(score / 400);
     if (newLevel !== level) {
       level = newLevel;
       floater(W / 2, 110, "LEVEL " + level, "#34d399");
       beep(990, 0.16, "triangle", 0.06);
     }
-    if (score > best) { best = score; localStorage.setItem(BEST_KEY, String(best)); }
+    if (score > best) { best = score; localStorage.setItem(bestKey(), String(best)); }
     updateHud();
   }
 
@@ -271,11 +361,12 @@
     state = "over";
     els.overlayTitle.textContent = "ゲームオーバー";
     els.overlayText.innerHTML =
-      "スコアは <b>" + score + "</b> 点（ベスト " + best + " 点・最大 " + bestCombo + " コンボ）でした。<br>" +
+      "難易度「" + diff().label + "」でスコアは <b>" + score + "</b> 点（ベスト " + best + " 点・最大 " + bestCombo + " コンボ・ミッション " + missionIdx + " 個達成）でした。<br>" +
       (score >= 600 ? "すごい、塩マスターですね！" :
        score >= 300 ? "なかなかの腕前です。" :
        score >= 100 ? "いい感じ。次はもっといけそう。" : "まずは塩を集める感覚をつかもう。");
     els.startBtn.textContent = "もう一度";
+    els.shareBtn.hidden = false;
     els.overlay.hidden = false;
     beep(320, 0.25, "triangle", 0.05);
   }
@@ -283,6 +374,7 @@
   function start() {
     reset();
     state = "playing";
+    els.shareBtn.hidden = true;
     els.overlay.hidden = true;
     els.pauseBtn.textContent = "一時停止";
     lastTime = performance.now();
@@ -307,6 +399,7 @@
   function update(dt) {
     elapsed += dt;
     if (slowTimer > 0) slowTimer -= dt;
+    if (feverTimer > 0) feverTimer -= dt;
     const timeScale = slowTimer > 0 ? 0.55 : 1;
 
     // Basket movement: keyboard accelerates, pointer steers.
@@ -322,7 +415,7 @@
     basket.x = Math.max(basket.w / 2 + 6, Math.min(W - basket.w / 2 - 6, basket.x));
 
     spawnTimer -= dt * timeScale;
-    const interval = Math.max(0.34, 0.92 - level * 0.07);
+    const interval = Math.max(0.42, diff().interval - level * 0.045) * (elapsed < 10 ? 1.3 : 1);
     if (spawnTimer <= 0) { spawn(); spawnTimer = interval * (0.75 + Math.random() * 0.5); }
 
     for (const item of items) {
@@ -340,7 +433,7 @@
         Math.abs(item.x - basket.x) <= basket.w / 2 + item.r * 0.35;
       if (caught) { catchItem(item); return false; }
       if (item.y - item.r > H + 10) {
-        if (item.kind !== "rain" && item.kind !== "star" && state === "playing") loseLife(item.x, H - 24, "落とした…");
+        if (item.kind !== "rain" && item.kind !== "star" && item.kind !== "shield" && state === "playing") loseLife(item.x, H - 24, "落とした…");
         return false;
       }
       return true;
@@ -384,6 +477,18 @@
       ctx.textAlign = "right";
       ctx.fillText("☕ ゆっくり中 " + slowTimer.toFixed(1) + "s", W - 18, 30);
     }
+    if (feverTimer > 0) {
+      ctx.strokeStyle = "rgba(251,191,36," + (0.55 + 0.35 * Math.sin(elapsed * 8)) + ")";
+      ctx.lineWidth = 6; ctx.strokeRect(3, 3, W - 6, H - 6);
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "800 18px system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("🔥 フィーバー ×2  " + feverTimer.toFixed(1) + "s", 18, 30);
+    }
+    if (shield) {
+      ctx.strokeStyle = "rgba(125,211,252,.85)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(basket.x, basket.y + 16, basket.w / 2 + 14, 34, 0, 0, Math.PI * 2); ctx.stroke();
+    }
   }
 
   function drawItem(item) {
@@ -401,7 +506,7 @@
       ctx.beginPath(); ctx.moveTo(0, -item.r); ctx.lineTo(item.r * 0.78, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
     } else {
       ctx.font = (item.r * 1.9) + "px 'Apple Color Emoji','Segoe UI Emoji',sans-serif";
-      ctx.fillText(item.kind === "book" ? "📖" : item.kind === "coffee" ? "☕" : item.kind === "star" ? "⭐" : "💧", 0, 1);
+      ctx.fillText(item.kind === "book" ? "📖" : item.kind === "coffee" ? "☕" : item.kind === "star" ? "⭐" : item.kind === "shield" ? "🛡️" : "💧", 0, 1);
     }
     ctx.restore();
   }
@@ -504,11 +609,32 @@
     if (soundOn) beep(660, 0.08, "triangle", 0.05);
   });
 
+  function syncDiff() {
+    document.querySelectorAll("[data-diff]").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.diff === diffKey)));
+    els.diffNote.textContent = diff().note;
+    loadBest();
+    if (state !== "playing") reset();
+  }
+  document.querySelectorAll("[data-diff]").forEach((b) => b.addEventListener("click", () => {
+    diffKey = b.dataset.diff;
+    localStorage.setItem("salt-catch-diff", diffKey);
+    syncDiff();
+  }));
+  els.shareBtn.addEventListener("click", async () => {
+    const text = "Salt Catch（" + diff().label + "）で " + score + " 点！ 最大 " + bestCombo +
+      " コンボ、ミッション " + missionIdx + " 個達成。 https://studysaltmuse.github.io/salt-catch/";
+    try { await navigator.clipboard.writeText(text); els.shareBtn.textContent = "コピーしました"; }
+    catch (_) { els.shareBtn.textContent = "コピーできませんでした"; }
+    setTimeout(() => { els.shareBtn.textContent = "結果をコピー"; }, 2000);
+  });
+
   els.soundBtn.textContent = soundOn ? "音: オン" : "音: オフ";
   els.soundBtn.setAttribute("aria-pressed", String(soundOn));
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && state === "playing") togglePause();
   });
+  syncDiff();
   reset();
   requestAnimationFrame(frame);
 })();
